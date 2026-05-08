@@ -17,6 +17,14 @@ const clientSchema = new mongoose.Schema(
       unique: true, // GST number should be unique for each client
       trim: true,
     },
+    email: {
+      type: String,
+      trim: true,
+    },
+    phone: {
+      type: String,
+      trim: true,
+    },
     // We will store a list of bills associated with this client
     bills: [
       {

@@ -5,13 +5,14 @@ const Client = require("../models/Client");
 // @route   POST /api/bills
 // @access  Private
 const createBill = async (req, res) => {
-  console.log("Request Body:", req.body); // Add this line for debugging
   try {
     // Destructure the client and bill details from the request body
     const {
       client: clientName,
       company,
       gstnum,
+      email,
+      phone,
       date,
       items,
       discount,
@@ -25,31 +26,25 @@ const createBill = async (req, res) => {
       });
     }
 
-    // --- 1. Find or Create Client ---
-    let client = await Client.findOne({ gstNumber: gstnum });
-
-    if (!client) {
-      // If the client doesn't exist based on GST number, create a new one
-      client = await Client.create({
-        name: clientName,
-        company: company,
-        gstNumber: gstnum,
-      });
-    } else {
-      // If client exists, check if their details need updating
-      let needsUpdate = false;
-      if (client.name !== clientName) {
-        client.name = clientName;
-        needsUpdate = true;
-      }
-      if (client.company !== company) {
-        client.company = company;
-        needsUpdate = true;
-      }
-      if (needsUpdate) {
-        await client.save();
-      }
-    }
+    // --- 1. Find and Update/Create Client (Upsert) ---
+    // This is an atomic operation that finds a client by GST number and updates them.
+    // If the client doesn't exist, `upsert: true` creates a new one.
+    const client = await Client.findOneAndUpdate(
+      { gstNumber: gstnum },
+      {
+        $set: {
+          name: clientName,
+          company: company,
+          gstNumber: gstnum,
+          email: email,
+          phone: phone,
+        },
+      },
+      {
+        new: true, // Return the updated document
+        upsert: true, // Create the document if it doesn't exist
+      },
+    );
 
     // --- 2. Calculate Bill Totals on the Backend ---
     // It's a security best practice to calculate financial data on the server
@@ -81,11 +76,13 @@ const createBill = async (req, res) => {
     await client.save();
 
     // Respond with the newly created bill, populating client info
-    const populatedBill = await Bill.findById(newBill._id).populate("client");
+    const populatedBill = await Bill.findById(newBill._id).populate(
+      "client",
+      "name company gstNumber email phone",
+    );
 
     res.status(201).json(populatedBill);
   } catch (error) {
-    console.error("Error creating bill:", error);
     res.status(500).json({
       message: "Server error while creating bill",
       error: error.message,
@@ -107,7 +104,7 @@ const getBills = async (req, res) => {
       .sort({ createdAt: -1 }) // Sort by most recent
       .skip(skip)
       .limit(limit)
-      .populate("client", "name company gstNumber"); // Populate client details
+      .populate("client", "name company gstNumber email phone"); // Populate client details
 
     // Get the total count of documents for pagination info
     const totalBills = await Bill.countDocuments({ user: req.user.id });
@@ -119,7 +116,6 @@ const getBills = async (req, res) => {
       totalBills,
     });
   } catch (error) {
-    console.error("Error fetching bills:", error);
     res.status(500).json({ message: "Server error while fetching bills" });
   }
 };
@@ -134,11 +130,9 @@ const updateBillStatus = async (req, res) => {
 
     // Basic validation
     if (!status || (status !== "paid" && status !== "unpaid")) {
-      return res
-        .status(400)
-        .json({
-          message: "Please provide a valid status ('paid' or 'unpaid')",
-        });
+      return res.status(400).json({
+        message: "Please provide a valid status ('paid' or 'unpaid')",
+      });
     }
 
     const bill = await Bill.findById(billId);
@@ -159,7 +153,6 @@ const updateBillStatus = async (req, res) => {
 
     res.status(200).json(bill);
   } catch (error) {
-    console.error("Error updating bill status:", error);
     res
       .status(500)
       .json({ message: "Server error while updating bill status" });
